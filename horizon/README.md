@@ -113,3 +113,8 @@ FEX runs with `SMCChecks=wxfull`, `GuestNullChecks=1` and `CooperativeSuspend=1`
 
 Wine reports 8,879 MB of RAM, what the console leaves for the game. `HZ_RAM_MB` reports less, for games that size their heaps
 by it.
+
+### Screen size
+
+The screen is 1280x720 for the games, or 1920x1080 with `video.resolution=1080` in the app's settings (`HZ_SCREEN=1080` in
+`env.txt` wins). Games can still pick a lower mode, which gets scaled up.

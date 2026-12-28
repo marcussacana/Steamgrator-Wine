@@ -21,8 +21,13 @@ static int screen_width = 1280, screen_height = 720, added, dead_current;
 static struct surface *on_window, *draw, *reading;
 static void *gl_window = &screen_width;
 
+static int sized;
+static void horizon_video_window_size( int gl ) { sized = gl; }
+
 static EGLSurface create_window( EGLDisplay d, EGLConfig c, void *w, const EGLint *a )
 {
+    assert( sized );
+    sized = 0;
     if (on_window) return NULL;
     on_window = calloc( 1, sizeof(*on_window) );
     on_window->window = 1;

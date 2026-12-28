@@ -3759,6 +3759,7 @@ static VkResult record_compute_cmd( struct vulkan_device *device, struct swapcha
 #ifdef __horizon__
 /* Horizon gives us one layer, so draw the cursor into the game's image. */
 extern int horizon_video_cursor( int *x, int *y, int *w, int *h, const uint32_t **pixels );
+extern void horizon_video_size( int *width, int *height );
 
 #define HZ_CURSOR_IMAGES 16
 struct hz_cursor
@@ -3874,7 +3875,7 @@ static void hz_draw_cursor( struct vulkan_queue *queue, struct swapchain *swapch
     struct vulkan_device *device = queue->device;
     VkBufferImageCopy regions[64];
     uint32_t index = present_info->pImageIndices[0], count = 0;
-    int x, y, w, h, row, col, width, height;
+    int x, y, w, h, row, col, width, height, screen_w, screen_h;
     VkPipelineStageFlags *stages;
     const uint32_t *pixels;
     struct hz_cursor *cursor;
@@ -3884,9 +3885,10 @@ static void hz_draw_cursor( struct vulkan_queue *queue, struct swapchain *swapch
     if (!horizon_video_cursor( &x, &y, &w, &h, &pixels )) return;
     width = swapchain->extents.width;
     height = swapchain->extents.height;
-    /* the pointer is in 1280x720 pixels */
-    x = x * width / 1280;
-    y = y * height / 720;
+    /* the pointer is in screen pixels */
+    horizon_video_size( &screen_w, &screen_h );
+    x = x * width / screen_w;
+    y = y * height / screen_h;
 
     pthread_mutex_lock( &hz_swapchain_lock );
     if (swapchain->stolen) goto done;

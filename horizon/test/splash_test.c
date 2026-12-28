@@ -1,4 +1,4 @@
-/* Usage: splash_test <fonts "...font%d.ttf"> <splash.bin> <out prefix>. Writes PPMs. */
+/* Usage: splash_test <fonts "...font%d.ttf"> <splash.bin> <out prefix> [1080]. Writes PPMs. */
 #include "../src/horizon_splash.c"
 
 static void ppm( const char *prefix, int n, const uint32_t *px )
@@ -20,6 +20,7 @@ int main( int argc, char **argv )
         "Semespacossemespacossemespacossemespacossemespacossemespacossemespacossemespacossemespacossemespacossemespacos", "" };
     uint32_t *px;
     int i;
+    if (argc > 4 && !strcmp( argv[4], "1080" )) horizon_splash_size( 1920, 1080 );
     for (i = 0; i < 5; i++)
     {
         px = horizon_splash_create( "Iniciando", names[i], i == 3 ? "missing" : argv[2], i == 4 ? "none%d" : argv[1] );

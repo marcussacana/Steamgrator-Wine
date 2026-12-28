@@ -1883,6 +1883,7 @@ int horizon_is_log_fd( int fd )
 }
 
 extern volatile int horizon_trace_on;
+extern void horizon_video_init(void);
 extern void horizon_video_splash_start(void);
 
 _ssize_t __wrap__write_r( struct _reent *r, int fd, const void *buf, size_t len )
@@ -1983,6 +1984,7 @@ int main( int argc, char *argv[] )
     /* Horizon can't catch faults, so FEX must not rely on them. */
     /* the app's FEX options first, SMCChecks among them, so they win over the default below */
     horizon_accel_startup();
+    horizon_video_init();
     if (strstr( program, "/proctest.exe" )) setenv( "SG_PROCESSES", "1", 0 );  /* horizon/test/proctest.c, from hbmenu */
     setenv( "FEX_SMCCHECKS", "wxfull", 0 );
     setenv( "FEX_GUESTNULLCHECKS", "1", 0 );

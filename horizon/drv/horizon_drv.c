@@ -26,6 +26,7 @@
 WINE_DEFAULT_DEBUG_CHANNEL(horizon);
 
 extern void horizon_video_size( int *width, int *height );
+extern void horizon_video_window_size( int gl );
 extern void horizon_video_blit( int x, int y, const uint32_t *src, int src_stride, int width, int height );
 extern void *horizon_video_take_window(void);
 extern void horizon_video_release_window(void);
@@ -431,6 +432,7 @@ static VkResult horizon_vulkan_surface_create( HWND hwnd, BOOL raw, const struct
     if (!(*client = client_surface_create( sizeof(struct client_surface), &horizon_client_funcs, hwnd )))
         return VK_ERROR_OUT_OF_HOST_MEMORY;
     info.window = horizon_video_take_window();
+    horizon_video_window_size( 0 );
     res = create( instance->host.instance, &info, NULL, handle );
     ERR( "hwnd %p: vkCreateViSurfaceNN %d\n", hwnd, res );
     if (res)

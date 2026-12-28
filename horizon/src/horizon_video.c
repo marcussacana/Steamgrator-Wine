@@ -10,8 +10,8 @@
 #define VK_USE_PLATFORM_VI_NN
 #include <vulkan/vulkan.h>
 
-#define SCREEN_W 1280
-#define SCREEN_H 720
+/* or 1920x1080, set once by horizon_video_init before anything opens */
+static int screen_w = 1280, screen_h = 720;
 
 static Framebuffer fb;
 static uint32_t *shadow;
@@ -29,6 +29,7 @@ static void video_close(void);
 /* "starting" picture, up until the game shows something */
 extern uint32_t *horizon_splash_create( const char *title, const char *name, const char *cover, const char *fonts );
 extern void horizon_splash_animate( uint32_t *px, uint64_t ms );
+extern void horizon_splash_size( int width, int height );
 static uint32_t *splash;        /* goes to the screen instead of the shadow */
 static const uint32_t *notice;  /* horizon_remote.c: replaces everything else while the PC is away */
 static u64 splash_t0;
@@ -37,7 +38,7 @@ static Thread splash_thread;
 static void splash_end( const char *why );
 
 /* the arrow shows once the stick moves it, GDI only */
-static int cursor_x = SCREEN_W / 2, cursor_y = SCREEN_H / 2, cursor_visible;
+static int cursor_x = 1280 / 2, cursor_y = 720 / 2, cursor_visible;
 
 static const char *const cursor_shape[] =
 {
@@ -95,11 +96,11 @@ static void draw_cursor( uint32_t *buf, int stride )
     for (row = 0; row < (int)(sizeof(cursor_shape) / sizeof(cursor_shape[0])); row++)
     {
         int y = cursor_y + row;
-        if (y >= SCREEN_H) break;
+        if (y >= screen_h) break;
         for (col = 0; cursor_shape[row][col]; col++)
         {
             int x = cursor_x + col;
-            if (x >= SCREEN_W) break;
+            if (x >= screen_w) break;
             if (cursor_shape[row][col] == 'X') buf[(intptr_t)y * stride + x] = 0xff000000u;
             else if (cursor_shape[row][col] == '.') buf[(intptr_t)y * stride + x] = 0xffffffffu;
         }
@@ -234,8 +235,8 @@ static int vk_open( NWindow *win )
     for (i = 0; i < fmt_count && format == VK_FORMAT_UNDEFINED; i++)
         if (fmts[i].format == VK_FORMAT_B8G8R8A8_UNORM) { format = fmts[i].format; color_space = fmts[i].colorSpace; vk.swap_rb = 1; }
     if (format == VK_FORMAT_UNDEFINED || !(caps.supportedUsageFlags & VK_IMAGE_USAGE_TRANSFER_DST_BIT) ||
-        caps.minImageExtent.width > SCREEN_W || caps.minImageExtent.height > SCREEN_H ||
-        caps.maxImageExtent.width < SCREEN_W || caps.maxImageExtent.height < SCREEN_H)
+        caps.minImageExtent.width > (uint32_t)screen_w || caps.minImageExtent.height > (uint32_t)screen_h ||
+        caps.maxImageExtent.width < (uint32_t)screen_w || caps.maxImageExtent.height < (uint32_t)screen_h)
     {
         fprintf( stderr, "horizon video: vulkan presenter: surface unusable (%u formats, usage 0x%x, extent %ux%u-%ux%u)\n",
                  fmt_count, caps.supportedUsageFlags, caps.minImageExtent.width, caps.minImageExtent.height,
@@ -250,8 +251,8 @@ static int vk_open( NWindow *win )
     if (caps.maxImageCount && swci.minImageCount > caps.maxImageCount) swci.minImageCount = caps.maxImageCount;
     swci.imageFormat = format;
     swci.imageColorSpace = color_space;
-    swci.imageExtent.width = SCREEN_W;
-    swci.imageExtent.height = SCREEN_H;
+    swci.imageExtent.width = screen_w;
+    swci.imageExtent.height = screen_h;
     swci.imageArrayLayers = 1;
     swci.imageUsage = VK_IMAGE_USAGE_TRANSFER_DST_BIT;
     swci.imageSharingMode = VK_SHARING_MODE_EXCLUSIVE;
@@ -263,7 +264,7 @@ static int vk_open( NWindow *win )
     vk.image_count = 16;
     VK_CHECK( "vkGetSwapchainImagesKHR", vkGetSwapchainImagesKHR( vk.dev, vk.swapchain, &vk.image_count, vk.images ) );
 
-    bci.size = SCREEN_W * SCREEN_H * sizeof(uint32_t);
+    bci.size = screen_w * screen_h * sizeof(uint32_t);
     bci.usage = VK_BUFFER_USAGE_TRANSFER_SRC_BIT;
     bci.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
     VK_CHECK( "vkCreateBuffer", vkCreateBuffer( vk.dev, &bci, NULL, &vk.buf ) );
@@ -291,7 +292,7 @@ static int vk_open( NWindow *win )
     VK_CHECK( "vkCreateFence", vkCreateFence( vk.dev, &fci, NULL, &vk.fence ) );
 
     fprintf( stderr, "horizon video: vulkan presenter %dx%d format %d, %u images, queue family %u\n",
-             SCREEN_W, SCREEN_H, format, vk.image_count, qf );
+             screen_w, screen_h, format, vk.image_count, qf );
     return 1;
 
 fail:
@@ -319,14 +320,14 @@ static int vk_present(void)
     vkWaitForFences( vk.dev, 1, &vk.fence, VK_TRUE, UINT64_MAX );
     vkResetFences( vk.dev, 1, &vk.fence );
 
-    if (!vk.swap_rb) memcpy( vk.map, image, SCREEN_W * SCREEN_H * sizeof(uint32_t) );
+    if (!vk.swap_rb) memcpy( vk.map, image, screen_w * screen_h * sizeof(uint32_t) );
     else
-        for (i = 0; i < SCREEN_W * SCREEN_H; i++)
+        for (i = 0; i < (uint32_t)(screen_w * screen_h); i++)
         {
             uint32_t p = image[i];
             vk.map[i] = (p & 0xff00ff00u) | ((p >> 16) & 0xffu) | ((p & 0xffu) << 16);
         }
-    draw_cursor( vk.map, SCREEN_W );
+    draw_cursor( vk.map, screen_w );
 
     vkResetCommandBuffer( vk.cmd, 0 );
     begin.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
@@ -345,8 +346,8 @@ static int vk_present(void)
     memset( &region, 0, sizeof(region) );
     region.imageSubresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
     region.imageSubresource.layerCount = 1;
-    region.imageExtent.width = SCREEN_W;
-    region.imageExtent.height = SCREEN_H;
+    region.imageExtent.width = screen_w;
+    region.imageExtent.height = screen_h;
     region.imageExtent.depth = 1;
     vkCmdCopyBufferToImage( vk.cmd, vk.buf, vk.images[index], VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &region );
     barrier.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
@@ -482,10 +483,10 @@ static int video_open(void)
     }
     if (state) return state > 0;
     state = -1;
-    if (!shadow && !(shadow = calloc( SCREEN_W * SCREEN_H, sizeof(*shadow) ))) return 0;
-    rc = framebufferCreate( &fb, nwindowGetDefault(), SCREEN_W, SCREEN_H, PIXEL_FORMAT_RGBA_8888, 2 );
+    if (!shadow && !(shadow = calloc( screen_w * screen_h, sizeof(*shadow) ))) return 0;
+    rc = framebufferCreate( &fb, nwindowGetDefault(), screen_w, screen_h, PIXEL_FORMAT_RGBA_8888, 2 );
     if (R_SUCCEEDED(rc)) rc = framebufferMakeLinear( &fb );
-    fprintf( stderr, "horizon video: framebuffer %dx%d rc=0x%x\n", SCREEN_W, SCREEN_H, rc );
+    fprintf( stderr, "horizon video: framebuffer %dx%d rc=0x%x\n", screen_w, screen_h, rc );
     if (R_FAILED(rc))
     {
         if (!vk_open( nwindowGetDefault() )) return 0;
@@ -512,11 +513,11 @@ static void present_locked(void)
     }
     else if (state == 1 && (out = framebufferBegin( &fb, &stride )))
     {
-        if (stride == SCREEN_W * sizeof(uint32_t))
-            memcpy( out, image, SCREEN_W * SCREEN_H * sizeof(uint32_t) );
+        if (stride == screen_w * sizeof(uint32_t))
+            memcpy( out, image, screen_w * screen_h * sizeof(uint32_t) );
         else
-            for (row = 0, dst = out; row < SCREEN_H; row++, dst = (uint32_t *)((char *)dst + stride))
-                memcpy( dst, image + (intptr_t)row * SCREEN_W, SCREEN_W * sizeof(uint32_t) );
+            for (row = 0, dst = out; row < screen_h; row++, dst = (uint32_t *)((char *)dst + stride))
+                memcpy( dst, image + (intptr_t)row * screen_w, screen_w * sizeof(uint32_t) );
         draw_cursor( out, stride / sizeof(uint32_t) );
         framebufferEnd( &fb );
         presents++;
@@ -552,6 +553,33 @@ static void splash_main( void *arg )
         pthread_mutex_unlock( &lock );
     }
     splash_running = 0;
+}
+
+/* main thread, once the settings are read (horizon_accel.c) */
+void horizon_video_init(void)
+{
+    const char *size = getenv( "HZ_SCREEN" );
+
+    if (size && !strcmp( size, "1080" ))
+    {
+        screen_w = 1920;
+        screen_h = 1080;
+        cursor_x = screen_w / 2;
+        cursor_y = screen_h / 2;
+        horizon_splash_size( screen_w, screen_h );
+    }
+    else if (size && strcmp( size, "720" )) fprintf( stderr, "horizon video: HZ_SCREEN=%s is not 720|1080\n", size );
+    fprintf( stderr, "horizon video: screen %dx%d\n", screen_w, screen_h );
+}
+
+/* EGL makes its surface as big as the window. Vulkan swapchains bring their own size. */
+void horizon_video_window_size( int gl )
+{
+    Result rc;
+
+    if (screen_h == 720) return;
+    rc = nwindowSetDimensions( nwindowGetDefault(), gl ? screen_w : 1280, gl ? screen_h : 720 );
+    if (R_FAILED( rc )) fprintf( stderr, "horizon video: window size rc=0x%x\n", rc );
 }
 
 /* main thread, before Wine starts */
@@ -639,8 +667,8 @@ void horizon_video_set_gdi_on_top( int on )
 
 void horizon_video_size( int *width, int *height )
 {
-    *width = SCREEN_W;
-    *height = SCREEN_H;
+    *width = screen_w;
+    *height = screen_h;
 }
 
 void horizon_video_blit( int x, int y, const uint32_t *src, int src_stride, int width, int height )
@@ -649,13 +677,13 @@ void horizon_video_blit( int x, int y, const uint32_t *src, int src_stride, int 
 
     if (x < 0) { src -= x; width += x; x = 0; }
     if (y < 0) { src -= (intptr_t)y * src_stride; height += y; y = 0; }
-    if (x + width > SCREEN_W) width = SCREEN_W - x;
-    if (y + height > SCREEN_H) height = SCREEN_H - y;
+    if (x + width > screen_w) width = screen_w - x;
+    if (y + height > screen_h) height = screen_h - y;
     if (width <= 0 || height <= 0) return;
 
     pthread_mutex_lock( &lock );
     /* keep the shadow current, a window can go over the game later */
-    if (!shadow && !(shadow = calloc( SCREEN_W * SCREEN_H, sizeof(*shadow) )))
+    if (!shadow && !(shadow = calloc( screen_w * screen_h, sizeof(*shadow) )))
     {
         pthread_mutex_unlock( &lock );
         return;
@@ -663,7 +691,7 @@ void horizon_video_blit( int x, int y, const uint32_t *src, int src_stride, int 
     for (row = 0; row < height; row++)
     {
         const uint32_t *s = src + (intptr_t)row * src_stride;
-        uint32_t *d = shadow + (intptr_t)(y + row) * SCREEN_W + x;
+        uint32_t *d = shadow + (intptr_t)(y + row) * screen_w + x;
         for (col = 0; col < width; col++)
         {
             uint32_t p = s[col];  /* 0x00RRGGBB -> bytes R,G,B,A */
@@ -686,8 +714,8 @@ void horizon_video_clear( int x, int y, int width, int height )
 
     if (x < 0) { width += x; x = 0; }
     if (y < 0) { height += y; y = 0; }
-    if (x + width > SCREEN_W) width = SCREEN_W - x;
-    if (y + height > SCREEN_H) height = SCREEN_H - y;
+    if (x + width > screen_w) width = screen_w - x;
+    if (y + height > screen_h) height = screen_h - y;
     if (width <= 0 || height <= 0) return;
 
     pthread_mutex_lock( &lock );
@@ -695,7 +723,7 @@ void horizon_video_clear( int x, int y, int width, int height )
     {
         for (row = 0; row < height; row++)
         {
-            uint32_t *d = shadow + (intptr_t)(y + row) * SCREEN_W + x;
+            uint32_t *d = shadow + (intptr_t)(y + row) * screen_w + x;
             for (col = 0; col < width; col++) d[col] = 0xff000000u;
         }
         if (!splash && state > 0 && (!vulkan_owner || state == 3)) present_locked();
@@ -759,8 +787,8 @@ static int nmouse_poll( u64 now, float dt, int *redraw )
         nmouse_buttons = states[0].buttons;
         if ((states[0].x != nmouse_x || states[0].y != nmouse_y) && nmouse_x >= 0 && now < nmouse_active_until)
         {
-            cursor_x = states[0].x < 0 ? 0 : states[0].x >= SCREEN_W ? SCREEN_W - 1 : states[0].x;
-            cursor_y = states[0].y < 0 ? 0 : states[0].y >= SCREEN_H ? SCREEN_H - 1 : states[0].y;
+            cursor_x = states[0].x < 0 ? 0 : states[0].x >= screen_w ? screen_w - 1 : states[0].x;
+            cursor_y = states[0].y < 0 ? 0 : states[0].y >= screen_h ? screen_h - 1 : states[0].y;
             cursor_visible = 1;
             *redraw = 1;
         }
@@ -794,10 +822,10 @@ static void input_init_locked( void )
     if (input_ready) return;
     padConfigureInput( 1, HidNpadStyleSet_NpadStandard );
     padInitializeDefault( &pad );
-    rc = hidSetTouchScreenOutputRanges( SCREEN_W, SCREEN_H );
+    rc = hidSetTouchScreenOutputRanges( screen_w, screen_h );
     hidInitializeTouchScreen();
-    fprintf( stderr, "horizon input: pad + touch ready (touch ranges %dx%d rc=0x%x)\n", SCREEN_W, SCREEN_H, rc );
-    rc = hidInitializeNmouse( NULL, 0, SCREEN_W, SCREEN_H, HidNmousePointerType_Default );
+    fprintf( stderr, "horizon input: pad + touch ready (touch ranges %dx%d rc=0x%x)\n", screen_w, screen_h, rc );
+    rc = hidInitializeNmouse( NULL, 0, screen_w, screen_h, HidNmousePointerType_Default );
     if (R_SUCCEEDED( rc ))
         hidSetMergedNmouseSourceTypes( HidNmouseType_JoyLeft | HidNmouseType_JoyRight | HidNmouseType_StandardMouse );
     nmouse_ready = R_SUCCEEDED( rc ) ? 1 : -1;
@@ -846,8 +874,8 @@ int horizon_input_poll( int *x, int *y, int *buttons )
             touch_logged++;
             fprintf( stderr, "horizon input: touch at %d,%d\n", tx, ty );
         }
-        cursor_x = tx < 0 ? 0 : tx >= SCREEN_W ? SCREEN_W - 1 : tx;
-        cursor_y = ty < 0 ? 0 : ty >= SCREEN_H ? SCREEN_H - 1 : ty;
+        cursor_x = tx < 0 ? 0 : tx >= screen_w ? screen_w - 1 : tx;
+        cursor_y = ty < 0 ? 0 : ty >= screen_h ? screen_h - 1 : ty;
         b |= 1;
         if (cursor_visible) redraw = 1;
     }
@@ -862,8 +890,8 @@ int horizon_input_poll( int *x, int *y, int *buttons )
 
         if (mag > 0.15f * 0.15f)
         {
-            /* up to ~1000 px/s, gentle near the dead zone */
-            float speed = mag * 1.0f;
+            /* up to ~1000 px/s at 720p, gentle near the dead zone */
+            float speed = mag * screen_h / 720.0f;
             stick_fx += sx * speed * dt;
             stick_fy += sy * speed * dt;
             if ((int)stick_fx || (int)stick_fy)
@@ -873,9 +901,9 @@ int horizon_input_poll( int *x, int *y, int *buttons )
                 stick_fx -= (int)stick_fx;
                 stick_fy -= (int)stick_fy;
                 if (cursor_x < 0) cursor_x = 0;
-                if (cursor_x >= SCREEN_W) cursor_x = SCREEN_W - 1;
+                if (cursor_x >= screen_w) cursor_x = screen_w - 1;
                 if (cursor_y < 0) cursor_y = 0;
-                if (cursor_y >= SCREEN_H) cursor_y = SCREEN_H - 1;
+                if (cursor_y >= screen_h) cursor_y = screen_h - 1;
                 cursor_visible = 1;
                 redraw = 1;
             }

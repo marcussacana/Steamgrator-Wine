@@ -36,6 +36,7 @@
 
 extern uint32_t horizon_path_identity( const char *path, const char *cwd );
 extern void horizon_video_notice( const uint32_t *px );
+extern void horizon_video_size( int *width, int *height );
 extern uint32_t *horizon_notice_create( const char *title, const char *text, const char *fonts );
 
 struct node
@@ -466,7 +467,12 @@ static void wait_for_pc(void)
                 pthread_mutex_unlock( &state_lock );
                 if (!idle) nap( 10 );
             }
-            if (idle && notice_draw) shown = notice_draw( px, 1280, 720 );
+            if (idle && notice_draw)
+            {
+                int w, h;
+                horizon_video_size( &w, &h );
+                shown = notice_draw( px, w, h );
+            }
             if (!shown) horizon_video_notice( px );
         }
         if (!open_conn( &mon ) && has_game()) break;

@@ -9,14 +9,22 @@
 #include <ft2build.h>
 #include FT_FREETYPE_H
 
-#define W 1280
-#define H 720
+static int W = 1280, H = 720;
+/* the layout below is for 1280x720 */
+#define S(v) ((v) * H / 720)
 #define RGB(r, g, b) (0xff000000u | (uint32_t)(b) << 16 | (uint32_t)(g) << 8 | (uint32_t)(r))  /* bytes R,G,B,A */
 
 enum { BOX_X = 330, BOX_Y = 216, BOX_W = 620, BOX_H = 288, BOX_R = 12, BOX_B = 2,
        COVER_X = BOX_X + 24, COVER_Y = BOX_Y + 24, COVER_W = 160, COVER_H = 240,
        TEXT_X = BOX_X + 212, TEXT_W = 384,
        BAR_X = TEXT_X, BAR_Y = BOX_Y + 226, BAR_W = 384, BAR_H = 8, FILL_W = 110, BAR_MS = 1800 };
+
+/* before anything is created; 16:9 */
+void horizon_splash_size( int width, int height )
+{
+    W = width;
+    H = height;
+}
 
 static uint32_t mix( uint32_t d, uint32_t s, unsigned int a )
 {
@@ -29,6 +37,11 @@ static uint32_t mix( uint32_t d, uint32_t s, unsigned int a )
 static void round_rect( uint32_t *px, int x, int y, int w, int h, float r, uint32_t c )
 {
     int i, j;
+    w = S( x + w ) - S( x );
+    h = S( y + h ) - S( y );
+    x = S( x );
+    y = S( y );
+    r = r * H / 720;
     for (j = 0; j < h; j++)
         for (i = 0; i < w; i++)
         {
@@ -87,6 +100,12 @@ static int text_w = TEXT_W;
 /* breaks at spaces (anywhere without one), ellipsis when cut */
 static void text( uint32_t *px, int x, int base, const char *s, int size, int line_h, int lines, uint32_t colour )
 {
+    const int max_w = S( text_w );
+
+    x = S( x );
+    base = S( base );
+    size = S( size );
+    line_h = S( line_h );
     while (*s && lines-- > 0)
     {
         const char *p = s, *end = s, *space = NULL, *next;
@@ -97,7 +116,7 @@ static void text( uint32_t *px, int x, int base, const char *s, int size, int li
             const char *at = p;
             unsigned int c = next_char( &p );
             w += glyph( NULL, 0, 0, c, size, 0 );
-            if (w > text_w) { p = at; break; }
+            if (w > max_w) { p = at; break; }
             if (c == ' ') space = at;
             end = p;
         }
@@ -110,7 +129,7 @@ static void text( uint32_t *px, int x, int base, const char *s, int size, int li
             for (p = s, end = s, w = 0; *p; end = p)
             {
                 w += glyph( NULL, 0, 0, next_char( &p ), size, 0 );
-                if (w > text_w - dot) break;
+                if (w > max_w - dot) break;
             }
             dots = 1;
         }
@@ -124,20 +143,31 @@ static void text( uint32_t *px, int x, int base, const char *s, int size, int li
 /* splash.bin: "SGSP", width, height (uint32), then R,G,B,A pixels */
 static int cover( uint32_t *px, const char *path )
 {
-    uint32_t head[3], *line;
+    static uint32_t image[COVER_W * COVER_H];
+    const int w = S( COVER_X + COVER_W ) - S( COVER_X ), h = S( COVER_Y + COVER_H ) - S( COVER_Y );
+    uint32_t head[3];
     FILE *f = path ? fopen( path, "rb" ) : NULL;
-    int y, ok = 0;
+    int x, y, ok = 0;
 
     if (!f) return 0;
     if (fread( head, 1, sizeof(head), f ) == sizeof(head) && !memcmp( head, "SGSP", 4 ) &&
         head[1] == COVER_W && head[2] == COVER_H)
-        for (y = 0, ok = 1; y < COVER_H && ok; y++)
-        {
-            line = px + (COVER_Y + y) * W + COVER_X;
-            ok = fread( line, 4, COVER_W, f ) == COVER_W;
-        }
+        ok = fread( image, 4, COVER_W * COVER_H, f ) == COVER_W * COVER_H;
     fclose( f );
-    return ok;
+    if (!ok) return 0;
+    for (y = 0; y < h; y++)
+        for (x = 0; x < w; x++)
+        {
+            /* bilinear between pixel centres, in 1/256. The same pixels at 720p */
+            int u = (2 * x + 1) * COVER_W * 128 / w - 128, v = (2 * y + 1) * COVER_H * 128 / h - 128;
+            int fu = u < 0 ? 0 : u & 255, fv = v < 0 ? 0 : v & 255;
+            int c = u < 0 ? 0 : u >> 8, r = v < 0 ? 0 : v >> 8;
+            const uint32_t *a = image + r * COVER_W + c, *b = r + 1 < COVER_H ? a + COVER_W : a;
+            int next = c + 1 < COVER_W;
+            uint32_t top = mix( a[0], a[next], fu ), low = mix( b[0], b[next], fu );
+            px[(S( COVER_Y ) + y) * W + S( COVER_X ) + x] = mix( top, low, fv );
+        }
+    return 1;
 }
 
 static void bar( uint32_t *px, uint64_t ms )

@@ -141,6 +141,11 @@ void horizon_accel_startup(void)
             else if (!strcmp( line, "launch.parallel_programs=1" )) setenv( "SG_PROCESSES", "1", 0 );  /* env.txt wins */
             else if (!strncmp( line, "mem.video_pool=", 15 )) video_pool = strcmp( line + 15, "0" ) != 0;
             else if (!strncmp( line, "video.system_memory=", 20 )) video_sysmem = !strcmp( line + 20, "1" );
+            else if (!strncmp( line, "video.resolution=", 17 ))
+            {
+                if (!strcmp( line + 17, "720" ) || !strcmp( line + 17, "1080" )) setenv( "HZ_SCREEN", line + 17, 0 );  /* env.txt wins */
+                else fprintf( stderr, "nro: %s: video.resolution=%s is not 720|1080\n", path, line + 17 );
+            }
             else if (!strncmp( line, "sync.parallel_wake=", 19 )) parallel_wake = !strcmp( line + 19, "1" );
             else if (!strncmp( line, "input.hid_pad=", 14 ))
             {

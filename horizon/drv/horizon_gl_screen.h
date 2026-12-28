@@ -35,6 +35,7 @@ static BOOL gl_screen_take( struct opengl_drawable *gl, HWND hwnd, BOOL creating
         gl_screen = NULL;
         gl_screen_hwnd = 0;
     }
+    horizon_video_window_size( 1 );
     surface = gl_funcs->p_eglCreateWindowSurface( gl_egl->display, gl_config( gl->format ), gl_window, NULL );
     if ((ret = !!surface))
     {
