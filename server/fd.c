@@ -2910,6 +2910,44 @@ static int horizon_rename_open( struct fd *fd, const char *name )
     errno = err;
     return err ? -1 : 0;
 }
+
+/* Horizon's rename doesn't replace. The old file is only deleted once the new one has its name. 0, or -1 with errno. */
+static int horizon_rename_replace( struct fd *fd, const char *name )
+{
+    char *old;
+    int err;
+
+    if (!horizon_rename_open( fd, name )) return 0;
+    if (errno != EEXIST) return -1;
+
+    if (!(old = malloc( strlen( name ) + sizeof(".wine-old") )))
+    {
+        errno = ENOMEM;
+        return -1;
+    }
+    strcpy( old, name );
+    strcat( old, ".wine-old" );
+    unlink( old );  /* left by a crash, name exists so nobody needs it */
+    if (rename( name, old ))
+    {
+        err = errno;
+        free( old );
+        errno = err;
+        return -1;
+    }
+    if (horizon_rename_open( fd, name ))
+    {
+        err = errno;
+        if (rename( old, name ))
+            fprintf( stderr, "wineserver: horizon: %s could not be put back: %s\n", old, strerror( errno ) );
+        free( old );
+        errno = err;
+        return -1;
+    }
+    if (unlink( old )) fprintf( stderr, "wineserver: horizon: %s left behind: %s\n", old, strerror( errno ) );
+    free( old );
+    return 0;
+}
 #endif
 
 static void set_fd_name( struct fd *fd, struct fd *root, const char *nameptr, data_size_t len,
@@ -3024,7 +3062,7 @@ static void set_fd_name( struct fd *fd, struct fd *root, const char *nameptr, da
     }
 
 #ifdef __horizon__
-    if (horizon_rename_open( fd, name ))
+    if (horizon_rename_replace( fd, name ))
 #else
     if (rename( fd->unix_name, name ))
 #endif
